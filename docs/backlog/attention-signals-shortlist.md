@@ -56,3 +56,15 @@ Ranks 1, 2, 4 and 6 are built (`scoreNamespace()`). Ranks 3 and 5 stay unbuilt. 
 ## Status update 2026-11-26
 
 Rank 5 is built (`RETRIEVAL_STALE_PER_POINT` 5, `RETRIEVAL_STALE_CAP` 6, pinned in `dashboard_helpers.test.mjs`). Live check: `global` (31 retrieval-stale, +6) moves from outside the top 4 to rank 4 (45 points), displacing `compass` (41). `agentic-memorykit` gains +1. Weights are not tuned; watch two sessions of real use. Rank 3 (dirty tree) stays unbuilt: it needs a repo-dedupe (squad-gps-radar and gps-adr-dashboard both show 41 files, so they share a repo) and `global` shows 1485.
+
+## Status update 2026-11-29
+
+Rank 3 is built (`DIRTY_TREE_*`, pinned in `dashboard_helpers.test.mjs`): +3 above 10 uncommitted files, +6 from 50. The repo-dedupe is `dirtyTreeOwners()`: namespaces with the same `pulse.git.repo` score the signal once, on the one opened most recently (ties by name), and its reason names the namespaces that share the repo. Live check: `squad-gps-radar` and `gps-adr-dashboard` (both 41, one repo) give one +3, `agentic-loopkit` (18) +3, `global` (1485) +6, `gps-wiki`/`wiki-frontend` (3) none. The 50 step is a guess; watch two sessions of real use. Repos are compared by path, so two paths to one checkout (a symlink, a subfolder) would still count twice.
+
+## Status update 2026-11-29 (retrieval-stale live check)
+
+**Correction to the 2026-11-26 note.** It said `global` (31 retrieval-stale, +6) moves into the top 4 at rank 4. That was a score computed over every namespace. `global` and `compass` are in `SYSTEM_NS`, so `computePriorities()` never lists them: the +6 on `global` has no effect on the page, and neither has its dirty-tree +6.
+
+Live top 4 (real `scoreNamespace()` on regenerated data, system namespaces excluded): `compass-dashboard` 65, `agentic-loopkit` 61, `gps-adr-dashboard` 54, `agentic-memorykit` 42. `gps-wiki` is 5th on 41. The signal's whole live effect is +1 on `agentic-memorykit` (6 retrieval-stale), which lifts it from a 41-41 tie with `gps-wiki` to a clear 4th. Other counts: `click-news` 2, `compass-dashboard` 1 and `agentic-loopkit` 1 (all below the 5 needed for a point).
+
+Result: keep the weight (no change). It is small and behaves, and nothing moved that should not have. Two sessions of real use are still the test before any tuning; do not tune on one tie. If `global` should be watchable for this signal, that is a separate question (show system namespaces in Priorities), not a weight change.

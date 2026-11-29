@@ -1912,7 +1912,7 @@ function renderLearnings(ns) {
       : '';
     const backRef  = (ns.backRefsByText  || {})[l.text || ''];
     const conflicts = (ns.conflictsByText || {})[l.text || ''] || [];
-    let linkHtml = '';
+    let linkHtml = learningSeedNote(l);
     if (backRef) {
       linkHtml += `<div class="link-ref">\u2190 propagated from <code>${esc(backRef.sourceNamespace)}</code></div>`;
     }
@@ -1992,6 +1992,13 @@ function learningSurfaced(l, nowMs = Date.now()) {
 
 // "Applied" cell: in how many distinct sessions the learning was confirmed as applied. A plain
 // count; the session quality_score is not shown per learning because it belongs to the session.
+// P67 cold-start provenance: the namespace a learning was seeded from (`seed_origin`, raw field).
+// Empty string when absent or not a non-empty string, so a malformed value never renders.
+function learningSeedNote(l) {
+  const o = l && typeof l.seed_origin === 'string' ? l.seed_origin.trim() : '';
+  return o ? `<div class="link-ref" title="Seeded into this namespace at cold start (P67)">\ud83c\udf31 seeded from <code>${esc(o)}</code></div>` : '';
+}
+
 function learningApplied(l) {
   const n = Number(l.appliedSessions) || 0;
   return { n, label: n ? `${n} session${n === 1 ? '' : 's'}` : '\u2014',
@@ -2487,6 +2494,12 @@ const CARRY_FORWARD_CAP = 8;
 // Attention-shortlist rank 5: +1 per 5 retrieval-stale learnings (surfaced often, never applied), cap 6.
 const RETRIEVAL_STALE_PER_POINT = 5;
 const RETRIEVAL_STALE_CAP = 6;
+// Attention-shortlist rank 3: uncommitted files in the namespace's repo. +3 above 10, +6 from 50 (the cap; global's
+// 1485 is noise). Namespaces that share a repo score it once, on the most recently opened one (dirtyTreeOwners()).
+const DIRTY_TREE_MIN = 10;
+const DIRTY_TREE_POINTS = 3;
+const DIRTY_TREE_HIGH = 50;
+const DIRTY_TREE_HIGH_POINTS = 6;
 const MAINTENANCE_DUE_WEIGHTS = [
   ['codeReviewDue',   6, '🔬', 'Code review due'],
   ['researchDue',     4, '🔍', 'External research due'],
@@ -2495,8 +2508,30 @@ const MAINTENANCE_DUE_WEIGHTS = [
   ['claudeReviewDue', 2, '📝', 'CLAUDE.md review due'],
 ];
 
-// Score one namespace for the Priorities view: {score, reasons[{points, icon, text}]}. Pure.
-function scoreNamespace(ns) {
+// Which namespaces own their repo's dirty-tree signal: one per repo, so two namespaces on the same
+// checkout do not both score its uncommitted files. Owner = latest pulse.last_open, ties by name.
+// Returns Map<namespace, names sharing its repo>. A namespace with no repo or a failed probe is absent.
+function dirtyTreeOwners(list) {
+  const byRepo = new Map();
+  for (const ns of list) {
+    const g = ns.pulse && ns.pulse.git;
+    if (!g || !g.repo || typeof g.dirty_files !== 'number') continue;
+    const key = String(g.repo).replace(/\/+$/, '');
+    if (!byRepo.has(key)) byRepo.set(key, []);
+    byRepo.get(key).push(ns);
+  }
+  const owners = new Map();
+  for (const group of byRepo.values()) {
+    const sorted = group.slice().sort((a, b) =>
+      String(b.pulse.last_open || '').localeCompare(String(a.pulse.last_open || ''))
+      || a.namespace.localeCompare(b.namespace));
+    owners.set(sorted[0].namespace, sorted.slice(1).map(n => n.namespace));
+  }
+  return owners;
+}
+
+// Score one namespace for the Priorities view: {score, reasons[{points, icon, text}]}. Pure. `owners` (from dirtyTreeOwners) limits the dirty-tree signal; omitted = score it.
+function scoreNamespace(ns, owners) {
   let score = 0;
   const reasons = [];
   const add = (points, icon, text) => { score += points; reasons.push({ points, icon, text }); };
@@ -2558,6 +2593,13 @@ function scoreNamespace(ns) {
     add(retrPoints, '📉', `${retrStale} learning${retrStale !== 1 ? 's' : ''} surfaced often but never applied`);
   }
 
+  const dirty = ns.pulse && ns.pulse.git ? ns.pulse.git.dirty_files : null;
+  if (typeof dirty === 'number' && dirty > DIRTY_TREE_MIN && (!owners || owners.has(ns.namespace))) {
+    const shared = owners ? owners.get(ns.namespace) : [];
+    add(dirty >= DIRTY_TREE_HIGH ? DIRTY_TREE_HIGH_POINTS : DIRTY_TREE_POINTS, '✎',
+        `${dirty} uncommitted files` + (shared.length ? ` (repo shared with ${shared.join(', ')})` : ''));
+  }
+
   for (const [flag, points, icon, text] of MAINTENANCE_DUE_WEIGHTS) {
     if (ns[flag]) add(points, icon, text);
   }
@@ -2584,10 +2626,11 @@ function scoreNamespace(ns) {
 
 function computePriorities() {
   const visible = globalVisibleNames();
+  const owners = dirtyTreeOwners(NS.filter(ns => !SYSTEM_NS.has(ns.namespace.toLowerCase()) && visible.has(ns.namespace)));
   return NS.map((ns, idx) => ({ ns, idx })).flatMap(({ ns, idx }) => {
     if (SYSTEM_NS.has(ns.namespace.toLowerCase())) return [];
     if (!visible.has(ns.namespace)) return [];
-    return [{ ns, idx, ...scoreNamespace(ns) }];
+    return [{ ns, idx, ...scoreNamespace(ns, owners) }];
   })
   .sort((a, b) => b.score - a.score)
   .slice(0, 4);

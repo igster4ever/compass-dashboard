@@ -58,8 +58,8 @@ function extractConst(name) {
   return html.slice(start, i + 1);
 }
 
-const PURE_HELPERS = ['esc', 'fmtYM', '_daysSince', 'urgencyScore', 'scoreItem', 'scaleLinear', 'renderYAxisGridlines', 'healthColor', 'radarAxisValue', 'radarActiveAxes', 'renderRadar', 'nsColor', 'compareAxisValue', '_compareCentralityByNsIndex', 'globalVisibleNames', 'visibleNS', 'renderCompare', 'deriveTasks', 'renderDecisions', 'detailTabs', 'decisionsTabLabel', 'renderStateSection_GoalStatuses', 'goalStatusHeadline', '_complexityProbeErrors', 'renderStateSection_DataProblems', 'renderStateSection_BacklogMatch', 'backlogMatchHeadline', '_cadenceLastRun', '_cooldownOverrides', 'windowLabel', 'renderStateSection_CycleSparkline', 'codeReviewHeadline', 'renderStateSection_CodeReviews', 'learningSurfaced', 'learningApplied', 'compareLearningRows', 'rankReasons', 'scoreNamespace'];
-const CONSTS = ['RADAR_AXIS_DEFS', 'RADAR_DEFAULT_AXES', 'NS_PALETTE', 'COMPARE_AXIS_DEFS', 'GLOBAL_NS_KEY', 'CADENCE_LAST_RUN_LABELS', 'CODE_REVIEW_SEVERITIES', 'STALE_BULLETS_PER_POINT', 'STALE_BULLETS_CAP', 'MAINTENANCE_DUE_WEIGHTS', 'STRUCTURE_WARNING_POINTS', 'STRUCTURE_WARNING_CAP', 'CARRY_FORWARD_POINTS', 'CARRY_FORWARD_CAP', 'RETRIEVAL_STALE_PER_POINT', 'RETRIEVAL_STALE_CAP'];
+const PURE_HELPERS = ['esc', 'fmtYM', '_daysSince', 'urgencyScore', 'scoreItem', 'scaleLinear', 'renderYAxisGridlines', 'healthColor', 'radarAxisValue', 'radarActiveAxes', 'renderRadar', 'nsColor', 'compareAxisValue', '_compareCentralityByNsIndex', 'globalVisibleNames', 'visibleNS', 'renderCompare', 'deriveTasks', 'renderDecisions', 'detailTabs', 'decisionsTabLabel', 'renderStateSection_GoalStatuses', 'goalStatusHeadline', '_complexityProbeErrors', 'renderStateSection_DataProblems', 'renderStateSection_BacklogMatch', 'backlogMatchHeadline', '_cadenceLastRun', '_cooldownOverrides', 'windowLabel', 'renderStateSection_CycleSparkline', 'codeReviewHeadline', 'renderStateSection_CodeReviews', 'learningSurfaced', 'learningApplied', 'compareLearningRows', 'rankReasons', 'scoreNamespace', 'dirtyTreeOwners', 'learningSeedNote'];
+const CONSTS = ['RADAR_AXIS_DEFS', 'RADAR_DEFAULT_AXES', 'NS_PALETTE', 'COMPARE_AXIS_DEFS', 'GLOBAL_NS_KEY', 'CADENCE_LAST_RUN_LABELS', 'CODE_REVIEW_SEVERITIES', 'STALE_BULLETS_PER_POINT', 'STALE_BULLETS_CAP', 'MAINTENANCE_DUE_WEIGHTS', 'STRUCTURE_WARNING_POINTS', 'STRUCTURE_WARNING_CAP', 'CARRY_FORWARD_POINTS', 'CARRY_FORWARD_CAP', 'RETRIEVAL_STALE_PER_POINT', 'RETRIEVAL_STALE_CAP', 'DIRTY_TREE_MIN', 'DIRTY_TREE_POINTS', 'DIRTY_TREE_HIGH', 'DIRTY_TREE_HIGH_POINTS'];
 // A minimal in-memory localStorage — radarActiveAxes() reads it; no test here
 // relies on cross-call persistence, so a single shared instance is fine.
 const localStorageShim = `
@@ -86,7 +86,7 @@ const source = localStorageShim + nsFixtureShim + CONSTS.map(extractConst).join(
 // `source` is read only from this repo's own scripts/template.html (never from
 // user input, network, or CLI args) — there is no untrusted-string injection
 // surface here, just an in-repo test harness for embedded functions.
-const helpers = new Function(`${source}\nreturn { ${PURE_HELPERS.join(', ')}, STALE_BULLETS_PER_POINT, STALE_BULLETS_CAP, MAINTENANCE_DUE_WEIGHTS, STRUCTURE_WARNING_CAP, CARRY_FORWARD_CAP, RETRIEVAL_STALE_PER_POINT, RETRIEVAL_STALE_CAP, localStorage };`)();
+const helpers = new Function(`${source}\nreturn { ${PURE_HELPERS.join(', ')}, STALE_BULLETS_PER_POINT, STALE_BULLETS_CAP, MAINTENANCE_DUE_WEIGHTS, STRUCTURE_WARNING_CAP, CARRY_FORWARD_CAP, RETRIEVAL_STALE_PER_POINT, RETRIEVAL_STALE_CAP, DIRTY_TREE_MIN, DIRTY_TREE_POINTS, DIRTY_TREE_HIGH, DIRTY_TREE_HIGH_POINTS, localStorage };`)();
 
 test('esc() escapes HTML-significant characters', () => {
   assert.equal(helpers.esc('<script>&"'), '&lt;script&gt;&amp;&quot;');
@@ -650,4 +650,50 @@ test('scoreNamespace(): retrieval-stale learnings score 1 per 5, capped at 6', (
   assert.equal(helpers.RETRIEVAL_STALE_PER_POINT, 5);
   assert.equal(helpers.RETRIEVAL_STALE_CAP, 6);
   assert.equal(pts(undefined), 0);
+});
+
+const gitNs = (namespace, repo, dirty_files, last_open) =>
+  ({ namespace, sessionCount: 3, lastClose: '1d ago', pulse: { last_open, git: { repo, dirty_files, ahead: 0, errors: {} } } });
+
+test('dirtyTreeOwners(): namespaces on one repo share a single owner, the most recently opened', () => {
+  const owners = helpers.dirtyTreeOwners([
+    gitNs('a-old', '/r/shared', 40, '2026-11-01T00:00:00Z'),
+    gitNs('b-new', '/r/shared/', 40, '2026-11-20T00:00:00Z'),
+    gitNs('c-solo', '/r/solo', 12, null),
+    gitNs('d-failed', '/r/failed', null, '2026-11-20T00:00:00Z'),
+    { namespace: 'e-norepo', pulse: { git: null } },
+    { namespace: 'f-nopulse' },
+  ]);
+  assert.deepEqual([...owners.keys()].sort(), ['b-new', 'c-solo']);
+  assert.deepEqual(owners.get('b-new'), ['a-old']);
+  assert.deepEqual(owners.get('c-solo'), []);
+});
+
+test('dirtyTreeOwners(): a tie on last_open falls back to the namespace name', () => {
+  const owners = helpers.dirtyTreeOwners([gitNs('b', '/r/x', 20, 't'), gitNs('a', '/r/x', 20, 't')]);
+  assert.deepEqual([...owners.keys()], ['a']);
+});
+
+test('scoreNamespace(): dirty tree scores +3 above 10 files and +6 from 50, once per shared repo', () => {
+  const find = (ns, owners) => (helpers.scoreNamespace(ns, owners).reasons.find(r => /uncommitted/.test(r.text)) || { points: 0 });
+  assert.deepEqual([0, 10, 11, 49, 50, 1485].map(n => find(gitNs('x', '/r', n, 't')).points), [0, 0, 3, 3, 6, 6]);
+  assert.equal(helpers.DIRTY_TREE_MIN, 10);
+  assert.equal(helpers.DIRTY_TREE_POINTS, 3);
+  assert.equal(helpers.DIRTY_TREE_HIGH, 50);
+  assert.equal(helpers.DIRTY_TREE_HIGH_POINTS, 6);
+  assert.equal(find(gitNs('x', '/r', null, 't')).points, 0);
+  assert.equal(find({ sessionCount: 3, lastClose: '1d ago' }).points, 0);
+  const list = [gitNs('old', '/r/s', 41, '2026-11-01T00:00:00Z'), gitNs('new', '/r/s', 41, '2026-11-20T00:00:00Z')];
+  const owners = helpers.dirtyTreeOwners(list);
+  assert.equal(find(list[0], owners).points, 0);
+  assert.equal(find(list[1], owners).points, 3);
+  assert.match(find(list[1], owners).text, /repo shared with old/);
+});
+
+test('learningSeedNote(): names the seeding namespace, escaped; nothing when absent or malformed', () => {
+  assert.match(helpers.learningSeedNote({ seed_origin: 'global' }), /seeded from <code>global<\/code>/);
+  assert.match(helpers.learningSeedNote({ seed_origin: '<b>x</b>' }), /&lt;b&gt;x&lt;\/b&gt;/);
+  for (const bad of [{}, { seed_origin: '' }, { seed_origin: '  ' }, { seed_origin: null }, { seed_origin: 7 }, { seed_origin: ['a'] }, null, undefined]) {
+    assert.equal(helpers.learningSeedNote(bad), '');
+  }
 });

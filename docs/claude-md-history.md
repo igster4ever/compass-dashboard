@@ -679,3 +679,36 @@ Code review of cc1be72..HEAD (2026-11-24) found that `generate()` ran one `str.r
 a learning, decision or review title quoting `[[PAGE_REV]]` was rewritten inside the baked JSON and
 the page script died with a syntax error. The repo's own history and review files contain such
 tokens. Fixed with a single `re.sub` pass plus `TestMarkerSubstitution`.
+
+---
+
+## 2026-11-29 archival pass
+
+Verbatim from `CLAUDE.md` at commit `88a9dff`; headings inside entries are demoted two levels, body text is unchanged.
+
+#### sessionDates / sessionCount row
+
+| `sessionDates[]` | all session filenames | full history as `YYYY-MM-DD` — use this for time-series viz. Only `history/` files whose name starts with a date count (`_session_history_files()`, also behind `sessionCount`): one stray `reality-pre-condense-*.md` once made every timeline x-position `NaN` |
+
+#### goalStatusBreakdown row
+
+| `goalStatusBreakdown` | state.json `goal_completions` + all history files | `{counts, total, sessions, not_completed[≤10]}`, counts sum to total (`other`); goal text and `## Incomplete` reason joined via the history file's `**Opened:**` = the completions key; each `not_completed` item is `{date, status, goal, reason, why}`, `why` = the reason minus the restated goal (`_incomplete_why`, Python only; JS just escapes it, `null` = show nothing); `null` with no completions |
+
+#### codeReviews row
+
+| `codeReviews` | `code_reviews/*.md` | `{count, reviews[≤12: {date, critical, high, medium, low, total}], latest: {date, total, findings[≤10: {severity, title, category}]}}`; `null` with none. Parsed by `_parse_code_review` in the read phase (`raw["code_reviews"]`); the format is a prompt convention with three live shapes, so `TestCodeReviews` pins each and a live-data guard fails on a file that parses to nothing; under a severity heading only top-level (unindented) bullets count, so a sub-bullet is not a finding |
+
+#### cycleHistory / qualityHistory rule
+
+- **`cycleHistory` / `qualityHistory` are core's last-10 windows**, while `sessionCount` counts every
+  history file. Any chart on them must say so with `windowLabel(shown, ns.sessionCount)` ("last N of M
+  sessions"). Only 205 of 334 history files carry a duration and the quality score is core's, so the
+  full series cannot be rebuilt from files.
+
+#### Dashboard-only mirrors rule
+
+- **Dashboard-only, no core counterpart (checked 2026-10-28):** `_corpus_health()`, `_zone_distribution()`,
+
+#### Priorities scoring rule
+
+- **Priorities scoring is `scoreNamespace(ns)`** (pure; `computePriorities()` only filters, maps and slices). Each signal goes through `add(points, icon, text)` and reasons are returned biggest-first (`rankReasons`), so the card's 5-reason cut drops the smallest. Latest code-review severity: +6 per CRITICAL, +2 per HIGH, cap 20, and only while `codeReviewDue` is false (a due review makes the old counts stale; the due flag scores instead). Structure warnings: +2 each, cap 4. Carry-forward (latest `carryForwardTrend` entry): +2 each, cap 8. Retrieval-stale learnings: +1 per 5, cap 6. Stale reality bullets: +1 per 5, cap 15. Maintenance due: `MAINTENANCE_DUE_WEIGHTS`. Dirty tree (`pulse.git.dirty_files`): +3 above 10, +6 from 50, scored once per repo on the most recently opened namespace (`dirtyTreeOwners()`, keyed on `pulse.git.repo`; `computePriorities()` passes the owners to `scoreNamespace(ns, owners)`). Caps are pinned in `dashboard_helpers.test.mjs`; re-check the live top 4 before changing a weight.

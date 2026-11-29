@@ -63,7 +63,6 @@ IGNORED = {
     },
     "learnings": {
         "priority": "core's retrieval ranking input; weight is the displayed strength",
-        "seed_origin": "P67 cold-start provenance; seeded learnings are rare",
         "test_window": "hypothesis validation window; core prompts on expiry at open",
         "validated_at": "hypothesis validation time; validation_result carries the outcome",
         "superseded_at": "superseded rows are filtered out by the active filter",

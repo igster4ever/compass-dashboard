@@ -81,7 +81,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
 |-------|--------|-------|
 | `history[]` | last 5 session files | parsed content (planned/completed/incomplete, `duration_minutes`, `close_mode`, `backlog_match`, `other_sections`) |
 | `backlogMatchSummary` | all history files' `## Backlog match` + reality.md | `{closes, with_candidates, offered, still_open, unknown, excluded, by_basis, recent[≤5]}`; `still_open` = candidate's bullet hash still in reality.md; `unknown` = no-hash candidates (neither open nor gone; gone = offered − still_open − unknown); `null` with no match sections |
-| `sessionDates[]` | all session filenames | full history as `YYYY-MM-DD` — use this for time-series viz. Only `history/` files whose name starts with a date count (`_session_history_files()`, also behind `sessionCount`): one stray `reality-pre-condense-*.md` once made every timeline x-position `NaN` |
+| `sessionDates[]` | all session filenames | full history as `YYYY-MM-DD`; use for time-series viz. Only date-prefixed `history/` files count (`_session_history_files()`, also behind `sessionCount`) |
 | `sessionCount` | count of all history files | total, not capped |
 | `learnings[]` | learnings.jsonl | sorted by weight desc; **active only** (see filter below) |
 | `decisions[]` | decisions.jsonl | reverse-chronological |
@@ -90,7 +90,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
 | `goalByMonth` | state.json `goal_completions` | `{YYYY-MM: avg_rate}` via `_goal_by_month()` |
 | `explorationRatio` | state.json `goal_completions` | `{ratio, sessionsWithTypes, explore, total, low}`; `null` below 2 typed sessions |
 | `goalTypeBySession` | state.json `goal_completions` | `[{date, exploit, explore, typed}]` chronological; untyped sessions count as all exploit, so read `typed` |
-| `goalStatusBreakdown` | state.json `goal_completions` + all history files | `{counts, total, sessions, not_completed[≤10]}`, counts sum to total (`other`); goal text and `## Incomplete` reason joined via the history file's `**Opened:**` = the completions key; each `not_completed` item is `{date, status, goal, reason, why}`, `why` = the reason minus the restated goal (`_incomplete_why`, Python only; JS just escapes it, `null` = show nothing); `null` with no completions |
+| `goalStatusBreakdown` | state.json `goal_completions` + all history files | `{counts, total, sessions, not_completed[≤10]}`, counts sum to total (`other`); each item is `{date, status, goal, reason, why}`, goal/reason joined via the history file's `**Opened:**` = the completions key; `why` = reason minus the restated goal (`_incomplete_why`, Python only, `null` = show nothing); `null` with no completions |
 | `cadenceLastRun` | state.json `last_*_at` | `{dream, code_review, research, skill_opt, claude_review: {at, ago}}`; `skill_opt` falls back to legacy `last_skillopt_at`; `ago` is `"never"` when unset |
 | `cooldownViolationSummary` | `cooldown_violations.jsonl` | `{count, rate, recent[≤5]}`, rate per recorded session; `null` with no violations |
 | `dataProblems` | read-phase `_read_json`/`_read_jsonl` | `[{file, issue}]`, one per corrupt file; `[]` when clean |
@@ -101,7 +101,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
 | `zoneDistribution` | active `learnings[]` | P56 `{golden, warning, preference, unclassified}`; top-level, not under `corpusHealth` |
 | `confidenceCalibration` | learnings.jsonl (**unfiltered**) | P59; `null` below 8 resolved hypotheses |
 | `failureDimensionDistribution` | `skill_feedback.jsonl` | P69; dashboard-only aggregation |
-| `codeReviews` | `code_reviews/*.md` | `{count, reviews[≤12: {date, critical, high, medium, low, total}], latest: {date, total, findings[≤10: {severity, title, category}]}}`; `null` with none. Parsed by `_parse_code_review` in the read phase (`raw["code_reviews"]`); the format is a prompt convention with three live shapes, so `TestCodeReviews` pins each and a live-data guard fails on a file that parses to nothing; under a severity heading only top-level (unindented) bullets count, so a sub-bullet is not a finding |
+| `codeReviews` | `code_reviews/*.md` | `{count, reviews[≤12: {date, critical, high, medium, low, total}], latest: {date, total, findings[≤10: {severity, title, category}]}}`; `null` with none. `_parse_code_review` (read phase) handles three live prompt-convention shapes, each pinned by `TestCodeReviews`, and a live-data guard fails on a file that parses to nothing; only unindented bullets count as findings |
 | `appliedSessions` / `fromGoal` (per learning) | `learning_applications.jsonl`, `goal_origin` + history files | derived in assemble by `_application_counts()` / `_goal_origin_text()`; `fromGoal` joins by the history file whose Opened..Closed window holds the learning's `date`, and is `null` when none does (logged after close): never guess |
 
 `history` is capped at 5 for rendering. `sessionDates` is the full set.
@@ -116,10 +116,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
 - **Active-learnings filter:** `not l.get("superseded_by") and l.get("status") not in
   ("archived", "superseded")`. Calibration-style stats that count *resolved* data points use the
   unfiltered list instead, matching compass core.
-- **`cycleHistory` / `qualityHistory` are core's last-10 windows**, while `sessionCount` counts every
-  history file. Any chart on them must say so with `windowLabel(shown, ns.sessionCount)` ("last N of M
-  sessions"). Only 205 of 334 history files carry a duration and the quality score is core's, so the
-  full series cannot be rebuilt from files.
+- **`cycleHistory` / `qualityHistory` are core's last-10 windows**, while `sessionCount` counts every history file. Any chart on them must say so with `windowLabel(shown, ns.sessionCount)`; the full series cannot be rebuilt from files.
 - **Null means below threshold.** Gated stats (`outcomeRate`,
   `confidenceCalibration`, `corpusHealth`) return `None`/`null` below their gate, and a pending
   per-item rate is `None`, not `0.0`. Render "not enough data yet", never zero.
@@ -136,7 +133,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
   stdlib-only, separate repo). Read thresholds from `config` with core's defaults, never
   hard-code them. `tests/test_core_parity.py` imports core and checks every mirror against it
   on all live namespaces; add a case there whenever you mirror something new.
-- **Dashboard-only, no core counterpart (checked 2026-10-28):** `_corpus_health()`, `_zone_distribution()`,
+- **Dashboard-only, no core counterpart:** `_corpus_health()`, `_zone_distribution()`, `_verification_durability()`, `_goal_by_month()`. No parity cases for them; if core grows an equivalent, mirror it.
   `_verification_durability()`, `_goal_by_month()`. Don't add parity cases for them; if core grows an equivalent, mirror it.
 - **Re-audit against compass core** by running `test_core_parity.py`; a failure means core
   changed, so port the change rather than loosening the test. *New* core fields and files are
@@ -171,7 +168,7 @@ data-derived headline in the `<summary>`; `stateGroup` renders nothing when its 
   (dropped), add one `{file, issue}` entry to `dataProblems`, shown as a card chip and a State-tab
   section. A missing file is not a problem. Reads outside `_read_namespace_files()` omit it, so
   nothing is counted twice.
-- **Priorities scoring is `scoreNamespace(ns)`** (pure; `computePriorities()` only filters, maps and slices). Each signal goes through `add(points, icon, text)` and reasons are returned biggest-first (`rankReasons`), so the card's 5-reason cut drops the smallest. Latest code-review severity: +6 per CRITICAL, +2 per HIGH, cap 20, and only while `codeReviewDue` is false (a due review makes the old counts stale; the due flag scores instead). Structure warnings: +2 each, cap 4. Carry-forward (latest `carryForwardTrend` entry): +2 each, cap 8. Retrieval-stale learnings: +1 per 5, cap 6. Stale reality bullets: +1 per 5, cap 15. Maintenance due: `MAINTENANCE_DUE_WEIGHTS`. Caps are pinned in `dashboard_helpers.test.mjs`; re-check the live top 4 before changing a weight.
+- **Priorities scoring is `scoreNamespace(ns, owners)`** (pure; `computePriorities()` only filters, maps and slices). Each signal goes through `add(points, icon, text)`; reasons come back biggest-first (`rankReasons`) so the 5-reason cut drops the smallest. Weights live in constants and `MAINTENANCE_DUE_WEIGHTS`, pinned in `dashboard_helpers.test.mjs`; re-check the live top 4 before changing one. Review severity scores only while `codeReviewDue` is false (a due review makes old counts stale). Dirty tree is scored once per repo, on the most recently opened namespace (`dirtyTreeOwners()`, keyed on `pulse.git.repo`).
 - **Backlog docs are hypotheses, not specs.** Verify filenames/shapes against compass source
   before implementing (e.g. `dream_defer_count` is a `state.json` scalar, not a jsonl count). A "mirror core's `X()`" item can be void: grep core for the symbol first (`_compute_learning_gain` was removed in ca3f659).
 - **Check whether data is already wired** (grep `_js_data()` and `template.html -a`) before
