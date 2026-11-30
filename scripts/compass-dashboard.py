@@ -193,16 +193,39 @@ def _count_unbucketed_backlog_bullets(reality_md):
     return count
 
 
+_WHAT_EXISTS_MAX = 20
+
+
+def _count_what_exists_bullets(reality_md):
+    """Mirror of compass core's reality._count_what_exists_bullets: bullets under
+    '## What exists and works', its ### subsections included."""
+    inside, count = False, 0
+    for line in reality_md.splitlines():
+        s = line.strip()
+        if s.startswith("## ") or s == "##":
+            inside = s.lstrip("#").strip().lower() == "what exists and works"
+        elif inside and (s.startswith("- ") or s.startswith("* ")):
+            count += 1
+    return count
+
+
 def _check_reality_structure(reality_md):
     """P17 structure warnings, a mirror of compass core's reality._check_reality_structure:
     missing sections (any `#`-depth header counts, matched case-insensitively), then the
-    count of backlog bullets outside the Tactical/Strategic buckets."""
+    an oversized 'What exists and works' (over 20 bullets), then the count of backlog bullets
+    outside the Tactical/Strategic buckets."""
     headers_found = {line.strip().lstrip("#").strip().lower()
                      for line in reality_md.splitlines() if line.strip().startswith("##")}
     warnings = [f"Missing section: {label}"
                 for label, variant in (("## What exists and works", "what exists and works"),
                                        ("## Backlog", "backlog"))
                 if variant not in headers_found]
+    exists = _count_what_exists_bullets(reality_md)
+    if exists > _WHAT_EXISTS_MAX:
+        warnings.append(
+            f"'## What exists and works' holds {exists} bullets (rule: about {_WHAT_EXISTS_MAX}). "
+            f"Say what is true now, not what happened: at the next close, remove or merge the "
+            f"bullets newer ones supersede.")
     flat = _count_unbucketed_backlog_bullets(reality_md)
     if flat:
         warnings.append(
