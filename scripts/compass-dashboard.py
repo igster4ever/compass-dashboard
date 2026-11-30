@@ -209,11 +209,14 @@ def _count_what_exists_bullets(reality_md):
     return count
 
 
+_HEADING_IN_TEXT_RE = re.compile(r"(?:^|\s|`)#{2,6} \S")  # mirrors core reality.py
+
+
 def _check_reality_structure(reality_md):
     """P17 structure warnings, a mirror of compass core's reality._check_reality_structure:
     missing sections (any `#`-depth header counts, matched case-insensitively), then the
-    an oversized 'What exists and works' (over 20 bullets), then the count of backlog bullets
-    outside the Tactical/Strategic buckets."""
+    an oversized 'What exists and works' (over 20 bullets), then bullets quoting a heading
+    (by hash), then the count of backlog bullets outside the Tactical/Strategic buckets."""
     headers_found = {line.strip().lstrip("#").strip().lower()
                      for line in reality_md.splitlines() if line.strip().startswith("##")}
     warnings = [f"Missing section: {label}"
@@ -225,7 +228,16 @@ def _check_reality_structure(reality_md):
         warnings.append(
             f"'## What exists and works' holds {exists} bullets (rule: about {_WHAT_EXISTS_MAX}). "
             f"Say what is true now, not what happened: at the next close, remove or merge the "
-            f"bullets newer ones supersede.")
+            f"bullets newer ones supersede. This is a close-time step (close-prepare's "
+            f"`close_steps`), never a session goal.")
+    headed = [hashlib.sha256(t.encode()).hexdigest()[:8]
+              for t in (line.strip()[2:].strip() for line in reality_md.splitlines()
+                        if line.strip().startswith(("- ", "* ")))
+              if t and _HEADING_IN_TEXT_RE.search(t)]
+    if headed:
+        warnings.append(
+            f"{len(headed)} bullet(s) contain heading text ({', '.join(headed[:5])}). Read sections "
+            f"with `list-reality-bullets`, not by splitting on headings; reword the bullet if you can.")
     flat = _count_unbucketed_backlog_bullets(reality_md)
     if flat:
         warnings.append(
